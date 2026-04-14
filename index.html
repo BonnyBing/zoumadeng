@@ -1,0 +1,1010 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <title>走马灯原理演示 - 热空气上升实验</title>
+    <style>
+        /* ── 基础重置 ── */
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+        /* 强制深色背景，兼容华为/安卓浏览器覆盖问题 */
+        html {
+            background-color: #0f0f23 !important;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'Hiragino Sans GB', sans-serif;
+            background-color: #0f0f23;
+            background-image: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f0f23 100%);
+            min-height: 100vh;
+            padding: 12px;
+            color: #fff;
+        }
+
+        /* 全屏背景兜底层，确保华为浏览器不出现白色 */
+        .page-bg {
+            position: fixed;
+            inset: 0;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f0f23 100%);
+            z-index: -1;
+        }
+
+        /* ── 标题 ── */
+        header { text-align: center; margin-bottom: 20px; }
+
+        .page-title {
+            font-size: clamp(1.6rem, 5vw, 2.6rem);
+            font-weight: 700;
+            background: linear-gradient(90deg, #facc15, #fb923c, #ef4444);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            margin-bottom: 6px;
+        }
+
+        .page-subtitle { color: #d1d5db; font-size: 0.95rem; }
+
+        /* ── 主布局 ── */
+        main { max-width: 900px; margin: 0 auto; }
+
+        .main-grid {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 16px;
+            align-items: start;
+        }
+
+        @media (min-width: 680px) {
+            body { padding: 20px; }
+            .main-grid { grid-template-columns: 1fr 1fr; gap: 20px; }
+        }
+
+        /* ── 玻璃卡片 ── */
+        /* 移除 backdrop-filter，改用不透明深色背景，兼容华为/安卓浏览器 */
+        .glass-card {
+            background: #1e2a45;
+            border: 1px solid rgba(255,255,255,0.12);
+            border-radius: 20px;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+            padding: 16px;
+        }
+
+        @media (min-width: 680px) { .glass-card { padding: 20px; } }
+
+        /* ── 状态行 ── */
+        .status-row {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            margin-bottom: 16px;
+        }
+
+        .status-indicator {
+            width: 12px; height: 12px;
+            border-radius: 50%;
+            transition: all 0.3s ease;
+        }
+        .status-indicator.off { background: #6b7280; box-shadow: 0 0 10px rgba(107,114,128,0.5); }
+        .status-indicator.on  { background: #ff6b35; box-shadow: 0 0 20px rgba(255,107,53,0.8); animation: pulse 1.5s infinite; }
+
+        .status-text { color: #d1d5db; font-size: 0.875rem; font-weight: 500; }
+
+        @keyframes pulse {
+            0%,100% { transform: scale(1); opacity: 1; }
+            50%      { transform: scale(1.2); opacity: 0.8; }
+        }
+
+        /* ── 走马灯容器 ── */
+        .lantern-scale-wrapper {
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            /* 深色背景保证走马灯Canvas内容可见 */
+            background: #101828;
+            border-radius: 16px;
+            padding: 8px 0 4px;
+        }
+
+        .lantern-assembly {
+            position: relative;
+            width: 300px;
+            height: 550px;
+            perspective: 1000px;
+            flex-shrink: 0;
+            transform-origin: top center;
+        }
+
+        /* 在小屏上缩小走马灯 */
+        @media (max-width: 400px) {
+            .lantern-assembly { transform: scale(0.85); margin-bottom: -80px; }
+        }
+        @media (min-width: 680px) and (max-width: 820px) {
+            .lantern-assembly { transform: scale(0.82); margin-bottom: -90px; }
+        }
+
+        /* ── 顶部支架 ── */
+        .top-support {
+            position: absolute; top: 0; left: 50%;
+            transform: translateX(-50%);
+            width: 8px; height: 60px;
+            background: linear-gradient(90deg, #8b4513 0%, #d2691e 50%, #8b4513 100%);
+            border-radius: 4px; z-index: 20;
+        }
+        .top-support::before {
+            content: '';
+            position: absolute; top: -10px; left: 50%;
+            transform: translateX(-50%);
+            width: 20px; height: 20px;
+            background: radial-gradient(circle, #ffd700 0%, #daa520 100%);
+            border-radius: 50%;
+            box-shadow: 0 0 10px rgba(255,215,0,0.5);
+        }
+
+        /* ── 扇叶 ── */
+        .fan-assembly-wrapper {
+            position: absolute; top: 50px; left: 50%;
+            transform: translateX(-50%);
+            width: 160px; height: 160px;
+            z-index: 15;
+            transform-style: preserve-3d;
+        }
+
+        .fan-assembly {
+            position: relative; width: 100%; height: 100%;
+            transform-style: preserve-3d;
+            transform-origin: 50% 50%;
+            transform: rotateX(10deg);
+        }
+
+        .fan-hub {
+            position: absolute; top: 50%; left: 50%;
+            transform: translate(-50%,-50%);
+            width: 30px; height: 30px;
+            background: radial-gradient(circle, #d2691e 0%, #8b4513 100%);
+            border-radius: 50%; z-index: 10;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.4);
+        }
+
+        .fan-blade {
+            position: absolute; top: 50%; left: 50%;
+            margin-top: -11px;
+            width: 60px; height: 22px;
+            background: linear-gradient(180deg, #d2b48c 0%, #8b4513 50%, #654321 100%);
+            border-radius: 3px 8px 8px 3px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+            transform-style: preserve-3d;
+            transform-origin: 0 50%;
+        }
+
+        /* ── 灯笼主体 ── */
+        .lantern-frame {
+            position: absolute; top: 175px; left: 50%;
+            width: 260px; height: 290px;
+            transform: translateX(-50%); z-index: 5;
+        }
+
+        #lanternCanvas {
+            position: absolute; top: 0; left: 0;
+            width: 100%; height: 100%;
+        }
+
+        .tassel-row {
+            position: absolute; bottom: -48px; left: 50%;
+            transform: translateX(-50%);
+            display: flex; gap: 22px;
+        }
+
+        .tassel {
+            position: absolute;
+            width: 3px; height: 35px;
+            background: linear-gradient(180deg, #ffd700 0%, #ff6b35 100%);
+            border-radius: 2px;
+        }
+        .tassel::after {
+            content: '';
+            position: absolute; bottom: 0; left: 50%;
+            transform: translateX(-50%);
+            width: 10px; height: 10px;
+            background: radial-gradient(circle, #ffd700 0%, #ff6b35 100%);
+            border-radius: 50%;
+        }
+
+        /* ── 蜡烛 ── */
+        .candle-holder {
+            position: absolute; bottom: 20px; left: 50%;
+            transform: translateX(-50%);
+            width: 60px; height: 15px;
+            background: linear-gradient(180deg, #daa520 0%, #b8860b 100%);
+            border-radius: 4px; box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+        }
+
+        .candle {
+            position: absolute; bottom: 35px; left: 50%;
+            transform: translateX(-50%);
+            width: 30px; height: 70px;
+            background: linear-gradient(90deg, #fff8dc 0%, #fffacd 50%, #fff8dc 100%);
+            border-radius: 3px; box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+        }
+        .candle::before {
+            content: '';
+            position: absolute; top: -6px; left: 50%;
+            transform: translateX(-50%);
+            width: 3px; height: 12px;
+            background: #1a1a1a; border-radius: 2px;
+        }
+
+        /* ── 火焰 ── */
+        .flame {
+            position: absolute; bottom: 105px; left: 50%;
+            transform: translateX(-50%);
+            width: 20px; height: 35px;
+            background: radial-gradient(ellipse at bottom, #ffd700 0%, #ff6b35 40%, #ff4500 70%, transparent 100%);
+            border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
+            opacity: 0; transition: opacity 0.5s ease; filter: blur(1px);
+        }
+        .flame.active { opacity: 1; animation: flicker 0.15s infinite alternate; }
+
+        @keyframes flicker {
+            0%   { transform: translateX(-50%) scale(1) rotate(-1deg); }
+            100% { transform: translateX(-50%) scale(1.08) rotate(1deg); }
+        }
+
+        .flame-glow {
+            position: absolute; bottom: 80px; left: 50%;
+            transform: translateX(-50%);
+            width: 100px; height: 100px;
+            background: radial-gradient(circle, rgba(255,150,50,0.3) 0%, transparent 70%);
+            border-radius: 50%; opacity: 0; transition: opacity 0.8s ease; pointer-events: none;
+        }
+        .flame-glow.active { opacity: 1; }
+
+        /* ── 热空气 ── */
+        .heat-particle {
+            position: absolute;
+            width: 6px; height: 6px;
+            background: radial-gradient(circle, rgba(255,200,100,0.9) 0%, transparent 70%);
+            border-radius: 50%; pointer-events: none;
+        }
+
+        #particleContainer {
+            position: absolute; left: 0; top: 0;
+            width: 100%; height: 100%;
+            pointer-events: none; z-index: 14; overflow: visible;
+        }
+
+        /* ── 底座 ── */
+        .base {
+            position: absolute; bottom: 0; left: 50%;
+            transform: translateX(-50%);
+            width: 120px; height: 20px;
+            background: linear-gradient(180deg, #8b4513 0%, #654321 100%);
+            border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+        }
+
+        /* ── 箭头 ── */
+        .arrow-indicator {
+            display: flex; flex-direction: column; align-items: center;
+            margin-top: 16px; opacity: 0; transition: opacity 0.5s;
+        }
+        .arrow-up {
+            font-size: 1.5rem; color: #fb923c;
+            animation: arrowFloat 1.5s ease-in-out infinite;
+        }
+        .arrow-label { color: #fdba74; font-size: 0.8rem; margin-top: 4px; }
+
+        @keyframes arrowFloat {
+            0%,100% { transform: translateY(0); opacity: 0.6; }
+            50%      { transform: translateY(-10px); opacity: 1; }
+        }
+
+        /* ── 扇叶模式选择 ── */
+        .mode-section { margin-top: 20px; }
+        .mode-label {
+            text-align: center; color: #d1d5db;
+            font-size: 0.9rem; font-weight: 500; margin-bottom: 10px;
+        }
+        .mode-label .icon { color: #facc15; margin-right: 4px; }
+
+        .mode-btn-row {
+            display: flex; justify-content: center; gap: 8px;
+        }
+
+        .mode-btn {
+            flex: 1; max-width: 110px;
+            padding: 11px 8px;
+            border-radius: 12px;
+            border: 2px solid #4b5563;
+            background: transparent;
+            color: #9ca3af;
+            font-size: 0.9rem; font-weight: 600;
+            cursor: pointer;
+            transition: all 0.25s ease;
+            -webkit-tap-highlight-color: transparent;
+            touch-action: manipulation;
+        }
+        .mode-btn:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(255,215,0,0.3); }
+        .mode-btn:active { transform: scale(0.96); }
+        .mode-btn.active {
+            border-color: #facc15 !important;
+            background: #7c5a00 !important;
+            color: #fef08a !important;
+            box-shadow: 0 0 12px rgba(250,204,21,0.5);
+        }
+
+        /* ── 控制按钮 ── */
+        .control-row {
+            display: flex; justify-content: center; gap: 12px; margin-top: 14px;
+        }
+
+        .control-btn {
+            flex: 1; max-width: 150px;
+            padding: 12px 10px;
+            border-radius: 12px; border: none;
+            color: #fff; font-size: 0.9rem; font-weight: 600;
+            cursor: pointer; position: relative; overflow: hidden;
+            transition: all 0.3s ease;
+            -webkit-tap-highlight-color: transparent;
+            touch-action: manipulation;
+        }
+        .control-btn::before {
+            content: '';
+            position: absolute; top: 0; left: -100%;
+            width: 100%; height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,0.2), transparent);
+            transition: left 0.5s ease;
+        }
+        .control-btn:hover::before { left: 100%; }
+        .control-btn:hover { transform: translateY(-2px); box-shadow: 0 8px 25px rgba(255,107,53,0.4); }
+        .control-btn:active { transform: scale(0.97); }
+
+        .btn-off { background: linear-gradient(135deg, #4b5563, #374151); }
+        .btn-on  { background: linear-gradient(135deg, #f97316, #ef4444); }
+
+        /* ── 数据面板 ── */
+        .right-col { display: flex; flex-direction: column; gap: 14px; }
+
+        .card-header {
+            display: flex; align-items: center; gap: 10px; margin-bottom: 14px;
+        }
+
+        .card-icon {
+            width: 38px; height: 38px; border-radius: 10px;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 1.1rem; flex-shrink: 0;
+        }
+        .icon-blue   { background: linear-gradient(135deg, #60a5fa, #22d3ee); }
+        .icon-green  { background: linear-gradient(135deg, #4ade80, #10b981); }
+        .icon-purple { background: linear-gradient(135deg, #c084fc, #7c3aed); }
+
+        .card-title { font-size: 1.1rem; font-weight: 600; color: #fff; }
+
+        .data-grid {
+            display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
+        }
+
+        .info-card {
+            background: #162035;
+            border: 1px solid rgba(255,255,255,0.1);
+            border-radius: 12px; padding: 14px; text-align: center;
+            transition: all 0.3s ease;
+        }
+        .info-card:hover {
+            background: #1a2840;
+            border-color: rgba(255,215,0,0.3);
+        }
+
+        .data-value { display: block; font-size: 1.8rem; font-weight: 700; }
+        .data-label { display: block; font-size: 0.72rem; color: #9ca3af; margin-top: 4px; }
+        .val-orange { color: #fb923c; }
+        .val-red    { color: #f87171; }
+
+        /* ── 观察要点 ── */
+        .obs-list { display: flex; flex-direction: column; gap: 10px; font-size: 0.875rem; }
+
+        .obs-item {
+            display: flex; align-items: flex-start; gap: 8px;
+        }
+        .obs-item.dim { opacity: 0.5; }
+
+        .obs-dot { color: #6b7280; font-size: 0.6rem; margin-top: 4px; flex-shrink: 0; }
+        .obs-check { color: #4ade80; font-size: 0.75rem; margin-top: 2px; flex-shrink: 0; }
+        .obs-text  { color: #d1d5db; }
+
+        /* ── 历史渊源 ── */
+        .history-text { color: #d1d5db; line-height: 1.7; font-size: 0.875rem; }
+
+        /* ── 底部 ── */
+        footer { text-align: center; margin-top: 28px; color: #6b7280; font-size: 0.8rem; }
+    </style>
+</head>
+
+<body>
+    <!-- 全屏背景兜底，防止华为浏览器白屏 -->
+    <div class="page-bg"></div>
+
+    <header>
+        <h1 class="page-title">走马灯原理演示</h1>
+        <p class="page-subtitle">热空气推动扇叶，灯纸内剪影横向循环移动</p>
+    </header>
+
+    <main>
+        <div class="main-grid">
+
+            <!-- 左侧：走马灯演示 -->
+            <div>
+                <div class="glass-card">
+                    <!-- 状态 -->
+                    <div class="status-row">
+                        <div class="status-indicator off" id="statusIndicator"></div>
+                        <span class="status-text" id="statusText">未点燃</span>
+                    </div>
+
+                    <!-- 走马灯 -->
+                    <div class="lantern-scale-wrapper">
+                        <div class="lantern-assembly" id="lanternContainer">
+                            <div class="top-support"></div>
+
+                            <div class="fan-assembly-wrapper">
+                                <div class="fan-assembly" id="fanAssembly">
+                                    <div class="fan-hub"></div>
+                                </div>
+                            </div>
+
+                            <div class="lantern-frame" id="lanternFrame">
+                                <canvas id="lanternCanvas"></canvas>
+                                <div class="tassel-row">
+                                    <div class="tassel"></div>
+                                    <div class="tassel"></div>
+                                    <div class="tassel"></div>
+                                </div>
+                            </div>
+
+                            <div class="flame-glow" id="flameGlow"></div>
+                            <div class="candle-holder"></div>
+                            <div class="candle"></div>
+                            <div class="flame" id="flame"></div>
+                            <div id="particleContainer"></div>
+                            <div class="base"></div>
+                        </div>
+                    </div>
+
+                    <!-- 扇叶模式选择 -->
+                    <div class="mode-section">
+                        <p class="mode-label"><span class="icon">🌀</span>选择扇叶个数</p>
+                        <div class="mode-btn-row">
+                            <button id="mode2" class="mode-btn">2 个扇叶</button>
+                            <button id="mode4" class="mode-btn">4 个扇叶</button>
+                            <button id="mode8" class="mode-btn">8 个扇叶</button>
+                        </div>
+                    </div>
+
+                    <!-- 控制按钮 -->
+                    <div class="control-row">
+                        <button id="btnOff" class="control-btn btn-off">✕ 熄灭蜡烛</button>
+                        <button id="btnOn"  class="control-btn btn-on">🔥 点燃蜡烛</button>
+                    </div>
+                </div>
+
+                <!-- 箭头 -->
+                <div class="arrow-indicator" id="arrowIndicator">
+                    <span class="arrow-up">↑</span>
+                    <span class="arrow-label">热空气上升</span>
+                </div>
+            </div>
+
+            <!-- 右侧：数据面板 -->
+            <div class="right-col">
+
+                <!-- 实时数据 -->
+                <div class="glass-card">
+                    <div class="card-header">
+                        <div class="card-icon icon-blue">📊</div>
+                        <span class="card-title">实时数据</span>
+                    </div>
+                    <div class="data-grid">
+                        <div class="info-card">
+                            <span class="data-value val-orange" id="speedValue">0</span>
+                            <span class="data-label">转速(转/分)</span>
+                        </div>
+                        <div class="info-card">
+                            <span class="data-value val-red" id="forceValue">0.0</span>
+                            <span class="data-label">整个扇叶受到的推力(N)</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 观察要点 -->
+                <div class="glass-card">
+                    <div class="card-header">
+                        <div class="card-icon icon-green">ℹ</div>
+                        <span class="card-title">观察要点</span>
+                    </div>
+                    <div class="obs-list" id="observationList">
+                        <div class="obs-item dim">
+                            <span class="obs-dot">●</span>
+                            <span class="obs-text">点击"点燃蜡烛"开始实验</span>
+                        </div>
+                        <div class="obs-item dim">
+                            <span class="obs-dot">●</span>
+                            <span class="obs-text">观察热空气上升轨迹</span>
+                        </div>
+                        <div class="obs-item dim">
+                            <span class="obs-dot">●</span>
+                            <span class="obs-text">注意扇叶转速与灯纸内剪影移动的关系</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 历史渊源 -->
+                <div class="glass-card">
+                    <div class="card-header">
+                        <div class="card-icon icon-purple">◷</div>
+                        <span class="card-title">历史渊源</span>
+                    </div>
+                    <p class="history-text">
+                        走马灯，又名马骑灯，是中国传统工艺品之一，常见于元宵、中秋等节日。据史料记载，它起源于汉代，盛行于唐宋。
+                        <br><br>
+                        其工作原理正是利用了热空气上升产生推力的物理现象，被誉为现代燃气涡轮机的萌芽。灯笼内的烛火加热空气，气流推动扇叶旋转，带动灯罩上的画面转动，形成"车驰马骤、团团不休"的视觉效果。
+                    </p>
+                </div>
+
+            </div>
+        </div>
+    </main>
+
+    <footer>
+        <p>通过此交互式演示，理解热空气上升原理及其在传统工艺中的应用</p>
+    </footer>
+
+    <script>
+        // ── 扇叶模式配置 ──
+        const BLADE_CONFIGS = {
+            2: { count: 2, maxSpeed: 15, maxForce: 4,  accel: 0.04 },
+            4: { count: 4, maxSpeed: 25, maxForce: 8,  accel: 0.06 },
+            8: { count: 8, maxSpeed: 42, maxForce: 16, accel: 0.10 }
+        };
+        let currentBladeCount = 4;
+
+        // 状态
+        let isLit = false;
+        let particles = [];
+        let rotationSpeed = 0;
+        let thrustForce = 0;
+        let gallophase = 0;
+
+        // DOM
+        const fanAssembly       = document.getElementById('fanAssembly');
+        const flame             = document.getElementById('flame');
+        const flameGlow         = document.getElementById('flameGlow');
+        const lanternCanvas     = document.getElementById('lanternCanvas');
+        const ctx               = lanternCanvas.getContext('2d');
+        const statusIndicator   = document.getElementById('statusIndicator');
+        const statusText        = document.getElementById('statusText');
+        const arrowIndicator    = document.getElementById('arrowIndicator');
+        const particleContainer = document.getElementById('particleContainer');
+        const btnOn             = document.getElementById('btnOn');
+        const btnOff            = document.getElementById('btnOff');
+        const speedValue        = document.getElementById('speedValue');
+        const forceValue        = document.getElementById('forceValue');
+
+        // Canvas 尺寸同步
+        function resizeCanvas() {
+            const frame = document.getElementById('lanternFrame');
+            if (!frame) return;
+            lanternCanvas.width  = frame.offsetWidth;
+            lanternCanvas.height = frame.offsetHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        setTimeout(resizeCanvas, 10);
+
+        // ───── 六边形走马灯渲染引擎 ─────
+        let cylinderAngle = 0;
+        const N_FACES = 6;
+
+        let horsePatternCanvas = null;
+        function createHorseTexture() {
+            if (horsePatternCanvas) return horsePatternCanvas;
+            const size = 200;
+            const c = document.createElement('canvas');
+            c.width = size; c.height = size;
+            const txtCtx = c.getContext('2d', { willReadFrequently: true });
+            txtCtx.font = '150px serif';
+            txtCtx.textBaseline = 'middle';
+            txtCtx.textAlign = 'center';
+            txtCtx.save();
+            txtCtx.translate(size/2, size/2);
+            txtCtx.scale(-1, 1);
+            txtCtx.fillText('🐎', 0, 15);
+            txtCtx.restore();
+            const imgData = txtCtx.getImageData(0, 0, size, size);
+            const data = imgData.data;
+            for (let i = 0; i < data.length; i += 4) {
+                if (data[i + 3] > 0) { data[i] = 255; data[i+1] = 255; data[i+2] = 255; }
+            }
+            txtCtx.putImageData(imgData, 0, 0);
+            horsePatternCanvas = c;
+            return c;
+        }
+
+        function drawHorse(cx, cy, scale, alpha, phase, color) {
+            if (scale < 0.04 || alpha < 0.02) return;
+            color = color || 'rgba(100,38,6,1)';
+            const tex = createHorseTexture();
+            const size = tex.width;
+            const tintCanvas = document.createElement('canvas');
+            tintCanvas.width = size; tintCanvas.height = size;
+            const tCtx = tintCanvas.getContext('2d');
+            tCtx.drawImage(tex, 0, 0);
+            tCtx.globalCompositeOperation = 'source-in';
+            tCtx.fillStyle = color;
+            tCtx.fillRect(0, 0, size, size);
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.scale(scale * 0.55, scale * 0.55);
+            ctx.globalAlpha = alpha;
+            ctx.drawImage(tintCanvas, -size/2, -size/2, size, size);
+            ctx.restore();
+        }
+
+        function drawDecoBand(left, right, y, h, alpha, woodR, woodG, woodB) {
+            if (alpha < 0.04 || right - left < 4) return;
+            const fw = right - left;
+            ctx.save();
+            ctx.globalAlpha = alpha;
+            const bg = ctx.createLinearGradient(left, 0, right, 0);
+            bg.addColorStop(0,   `rgb(${woodR-20},${woodG-8},${woodB-3})`);
+            bg.addColorStop(0.5, `rgb(${woodR},${woodG},${woodB})`);
+            bg.addColorStop(1,   `rgb(${woodR-20},${woodG-8},${woodB-3})`);
+            ctx.fillStyle = bg;
+            ctx.fillRect(left, y, fw, h);
+            ctx.strokeStyle = `rgba(${woodR+40},${woodG+16},${woodB+4},0.75)`;
+            ctx.lineWidth = 1;
+            ctx.strokeRect(left+2, y+2, fw-4, h-4);
+            const mid = y + h/2;
+            ctx.beginPath(); ctx.moveTo(left+4, mid); ctx.lineTo(right-4, mid); ctx.stroke();
+            const step = Math.max(10, fw/5);
+            for (let px = left+step; px < right-4; px += step) {
+                ctx.beginPath(); ctx.moveTo(px, y+3); ctx.lineTo(px, y+h-3); ctx.stroke();
+            }
+            ctx.restore();
+        }
+
+        function renderHexLantern() {
+            const W = lanternCanvas.width, H = lanternCanvas.height;
+            if (!W || !H) return;
+            ctx.clearRect(0, 0, W, H);
+            const lit = isLit;
+            const cx  = W / 2;
+            const R   = W * 0.43;
+            const fov = 520;
+            const topY  = H * 0.04;
+            const botY  = H * 0.91;
+            const bandH = (botY - topY) * 0.17;
+            const hTop  = topY + bandH;
+            const hBot  = botY - bandH;
+            const proj  = (x3d, z3d) => cx + x3d * fov / (fov + z3d + R);
+            const faces = [];
+            for (let i = 0; i < N_FACES; i++) {
+                const a1   = (i / N_FACES) * Math.PI * 2 + cylinderAngle;
+                const a2   = ((i+1) / N_FACES) * Math.PI * 2 + cylinderAngle;
+                const aMid = (a1 + a2) / 2;
+                const nz   = Math.cos(aMid);
+                if (nz < -0.02) continue;
+                const sx1  = proj(R * Math.sin(a1), R * Math.cos(a1));
+                const sx2  = proj(R * Math.sin(a2), R * Math.cos(a2));
+                const midZ = (R * Math.cos(a1) + R * Math.cos(a2)) / 2;
+                faces.push({ i, nz, sx1, sx2, midZ });
+            }
+            faces.sort((a, b) => a.midZ - b.midZ);
+            const woodR = 58, woodG = 22, woodB = 6;
+            faces.forEach(({ i, nz, sx1, sx2 }) => {
+                const left  = Math.min(sx1, sx2);
+                const right = Math.max(sx1, sx2);
+                const fw    = right - left;
+                if (fw < 3) return;
+                const bright = Math.max(0.06, nz);
+                ctx.save();
+                ctx.beginPath();
+                ctx.moveTo(sx1, topY); ctx.lineTo(sx2, topY);
+                ctx.lineTo(sx2, botY); ctx.lineTo(sx1, botY);
+                ctx.closePath();
+                if (lit) {
+                    const pg = ctx.createLinearGradient(left, 0, right, 0);
+                    pg.addColorStop(0,   `rgba(240,215,145,${bright*0.68})`);
+                    pg.addColorStop(0.5, `rgba(255,248,208,${bright*1.00})`);
+                    pg.addColorStop(1,   `rgba(240,215,145,${bright*0.68})`);
+                    ctx.fillStyle = pg;
+                } else {
+                    // 未点燃：提高亮度确保在深色背景下可见
+                    ctx.fillStyle = `rgba(200,185,155,${bright*0.90})`;
+                }
+                ctx.fill();
+                ctx.restore();
+                if (lit && bright > 0.45) {
+                    const gx = (left+right)/2, gy = (hTop+hBot)/2;
+                    const gr = ctx.createRadialGradient(gx, gy, 2, gx, gy, fw*0.65);
+                    gr.addColorStop(0, `rgba(255,210,100,${bright*0.22})`);
+                    gr.addColorStop(0.7, `rgba(255,160,40,${bright*0.07})`);
+                    gr.addColorStop(1, 'rgba(255,100,0,0)');
+                    ctx.fillStyle = gr;
+                    ctx.fillRect(left, hTop, fw, hBot-hTop);
+                }
+                let hscale = (fw/100) * bright * 0.95;
+                let hcx    = (left+right)/2;
+                let hcy    = (hTop+hBot)/2 + (hBot-hTop)*0.04;
+                const horseColor = lit
+                    ? `rgba(${Math.round(120*bright)},${Math.round(45*bright)},${Math.round(8*bright)},1)`
+                    : `rgba(40,30,15,${bright*1.0})`;
+                const halpha = lit ? Math.min(0.98, bright*0.98) : Math.min(0.95, bright*1.0);
+                ctx.save();
+                ctx.beginPath();
+                ctx.moveTo(sx1, topY); ctx.lineTo(sx2, topY);
+                ctx.lineTo(sx2, botY); ctx.lineTo(sx1, botY);
+                ctx.closePath(); ctx.clip();
+                drawHorse(hcx, hcy, hscale, halpha, gallophase + i*1.047, horseColor);
+                ctx.restore();
+                const bAlpha = bright * (lit ? 0.92 : 0.50);
+                drawDecoBand(left, right, topY, bandH, bAlpha, woodR, woodG, woodB);
+                drawDecoBand(left, right, hBot, bandH, bAlpha, woodR, woodG, woodB);
+                const pW = Math.max(3, fw*0.055);
+                const pg2 = ctx.createLinearGradient(left, 0, left+pW, 0);
+                const pA  = bright * (lit ? 0.95 : 0.60);
+                pg2.addColorStop(0,   `rgba(85,30,8,${pA})`);
+                pg2.addColorStop(0.5, `rgba(155,65,14,${pA})`);
+                pg2.addColorStop(1,   `rgba(85,30,8,${pA})`);
+                ctx.fillStyle = pg2;
+                ctx.fillRect(left, topY, pW, botY-topY);
+                ctx.fillRect(right-pW, topY, pW, botY-topY);
+                const vigW = fw*0.20;
+                const vigA = (1-nz)*0.60;
+                if (vigA > 0.01) {
+                    const vl = ctx.createLinearGradient(left, 0, left+vigW, 0);
+                    vl.addColorStop(0, `rgba(0,0,0,${vigA})`); vl.addColorStop(1, 'rgba(0,0,0,0)');
+                    ctx.fillStyle = vl; ctx.fillRect(left, topY, vigW, botY-topY);
+                    const vr = ctx.createLinearGradient(right, 0, right-vigW, 0);
+                    vr.addColorStop(0, `rgba(0,0,0,${vigA})`); vr.addColorStop(1, 'rgba(0,0,0,0)');
+                    ctx.fillStyle = vr; ctx.fillRect(right-vigW, topY, vigW, botY-topY);
+                }
+                ctx.strokeStyle = `rgba(25,8,2,${bright*0.80})`;
+                ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.moveTo(sx1, topY); ctx.lineTo(sx2, topY);
+                ctx.lineTo(sx2, botY); ctx.lineTo(sx1, botY);
+                ctx.closePath(); ctx.stroke();
+            });
+            const ringPts = [];
+            for (let i = 0; i < N_FACES; i++) {
+                const a   = (i/N_FACES)*Math.PI*2 + cylinderAngle;
+                const z3d = R*Math.cos(a);
+                if (z3d < -R*0.80) continue;
+                ringPts.push(proj(R*Math.sin(a), z3d));
+            }
+            if (ringPts.length >= 2) {
+                ringPts.sort((a, b) => a - b);
+                const lx = ringPts[0], rx = ringPts[ringPts.length-1];
+                const drawRing = (ry, rh, c1, c2) => {
+                    const rg = ctx.createLinearGradient(lx, 0, rx, 0);
+                    rg.addColorStop(0, c1); rg.addColorStop(0.5, c2); rg.addColorStop(1, c1);
+                    ctx.fillStyle = rg;
+                    ctx.beginPath();
+                    ctx.moveTo(lx, ry); ctx.lineTo(rx, ry);
+                    ctx.lineTo(rx, ry+rh); ctx.lineTo(lx, ry+rh);
+                    ctx.closePath(); ctx.fill();
+                };
+                drawRing(topY-12, 14, 'rgba(100,65,5,0.80)', 'rgba(220,170,25,0.95)');
+                drawRing(botY,    14, 'rgba(100,65,5,0.80)', 'rgba(185,140,12,0.95)');
+            }
+        }
+
+        // ── 动态渲染扇叶 ──
+        function renderFanBlades(count) {
+            const hub = fanAssembly.querySelector('.fan-hub');
+            fanAssembly.innerHTML = '';
+            fanAssembly.appendChild(hub);
+            for (let i = 0; i < count; i++) {
+                const angle = (i / count) * 360;
+                const blade = document.createElement('div');
+                blade.className = 'fan-blade';
+                blade.style.transform = `rotateY(${angle}deg) translateX(35px) rotateX(45deg)`;
+                fanAssembly.appendChild(blade);
+            }
+        }
+
+        // ── 切换扇叶模式 ──
+        function setMode(count) {
+            currentBladeCount = count;
+            if (isLit) { rotationSpeed = 0; thrustForce = 0; }
+            renderFanBlades(count);
+            updateModeButtons(count);
+            if (isLit) updateObservations(); else resetObservations();
+        }
+
+        // ── 更新模式按钮（inline style 双保险，兼容华为浏览器）──
+        function updateModeButtons(active) {
+            [2, 4, 8].forEach(n => {
+                const btn = document.getElementById('mode' + n);
+                if (!btn) return;
+                if (n === active) {
+                    btn.classList.add('active');
+                    btn.style.borderColor = '#facc15';
+                    btn.style.background  = '#7c5a00';
+                    btn.style.color       = '#fef08a';
+                    btn.style.boxShadow   = '0 0 12px rgba(250,204,21,0.5)';
+                } else {
+                    btn.classList.remove('active');
+                    btn.style.borderColor = '#4b5563';
+                    btn.style.background  = 'transparent';
+                    btn.style.color       = '#9ca3af';
+                    btn.style.boxShadow   = 'none';
+                }
+            });
+        }
+
+        const FAN_TOP_Y    = 50;
+        const FAN_BOTTOM_Y = 210;
+
+        // 粒子类
+        class HeatParticle {
+            constructor() { this.reset(); }
+            reset() {
+                this.x = 150 + (Math.random()-0.5)*24;
+                this.y = 465 + Math.random()*15;
+                this.vx = (Math.random()-0.5)*0.25;
+                this.vy = -2.2 - Math.random()*1.2;
+                this.life  = 1;
+                this.decay = 0.0012 + Math.random()*0.0008;
+                this.size  = 4 + Math.random()*3;
+                this.element = document.createElement('div');
+                this.element.className = 'heat-particle';
+                particleContainer.appendChild(this.element);
+            }
+            update() {
+                this.x += this.vx; this.y += this.vy; this.life -= this.decay;
+                this.vx += (Math.random()-0.5)*0.06;
+                if (this.y < FAN_BOTTOM_Y) this.vy -= 0.02;
+                this.element.style.left   = this.x + 'px';
+                this.element.style.top    = this.y + 'px';
+                this.element.style.width  = this.size * this.life + 'px';
+                this.element.style.height = this.size * this.life + 'px';
+                let opacity = this.life * 0.75;
+                if (this.y <= FAN_BOTTOM_Y && this.y >= FAN_TOP_Y)
+                    opacity *= 0.85 + (this.y-FAN_TOP_Y)/(FAN_BOTTOM_Y-FAN_TOP_Y)*0.15;
+                else if (this.y < FAN_TOP_Y)
+                    opacity *= Math.max(0, this.y / FAN_TOP_Y);
+                this.element.style.opacity = opacity;
+                return this.life > 0.08 && this.y > FAN_TOP_Y;
+            }
+            destroy() { if (this.element.parentNode) this.element.parentNode.removeChild(this.element); }
+        }
+
+        function createParticle() { if (isLit) particles.push(new HeatParticle()); }
+
+        function updateParticles() {
+            particles = particles.filter(p => {
+                const alive = p.update();
+                if (!alive) p.destroy();
+                return alive;
+            });
+        }
+
+        // 动画循环
+        function animate() {
+            const cfg = BLADE_CONFIGS[currentBladeCount];
+            if (isLit) {
+                if (Math.random() < 0.4) createParticle();
+                if (rotationSpeed < cfg.maxSpeed) rotationSpeed += cfg.accel;
+                const targetForce = (rotationSpeed / cfg.maxSpeed) * cfg.maxForce;
+                if (thrustForce < targetForce)
+                    thrustForce += cfg.accel * (cfg.maxForce / cfg.maxSpeed);
+                else if (thrustForce > targetForce)
+                    thrustForce = targetForce;
+                const cur = parseFloat(fanAssembly.dataset.rotation || 0);
+                const nr  = cur + rotationSpeed * 0.08;
+                fanAssembly.style.transform  = `rotateX(10deg) rotateY(${nr}deg)`;
+                fanAssembly.dataset.rotation = nr;
+                speedValue.textContent = Math.round(rotationSpeed);
+                forceValue.textContent = thrustForce.toFixed(1);
+            } else {
+                if (rotationSpeed > 0) {
+                    rotationSpeed -= 0.15;
+                    const cur = parseFloat(fanAssembly.dataset.rotation || 0);
+                    const nr  = cur + rotationSpeed * 0.08;
+                    fanAssembly.style.transform  = `rotateX(10deg) rotateY(${nr}deg)`;
+                    fanAssembly.dataset.rotation = nr;
+                }
+                if (thrustForce > 0) thrustForce = Math.max(0, thrustForce - 0.05);
+                speedValue.textContent = Math.round(Math.max(0, rotationSpeed));
+                forceValue.textContent = Math.max(0, thrustForce).toFixed(1);
+            }
+            gallophase += rotationSpeed * 0.018;
+            cylinderAngle = (parseFloat(fanAssembly.dataset.rotation || 0) * Math.PI / 180);
+            renderHexLantern();
+            updateParticles();
+            requestAnimationFrame(animate);
+        }
+
+        // 点燃蜡烛
+        function lightCandle() {
+            if (isLit) return;
+            isLit = true;
+            flame.classList.add('active');
+            flameGlow.classList.add('active');
+            statusIndicator.classList.remove('off'); statusIndicator.classList.add('on');
+            statusText.textContent = '已点燃';
+            arrowIndicator.style.opacity = '1';
+            updateObservations();
+        }
+
+        // 熄灭蜡烛
+        function extinguishCandle() {
+            if (!isLit) return;
+            isLit = false;
+            flame.classList.remove('active');
+            flameGlow.classList.remove('active');
+            statusIndicator.classList.remove('on'); statusIndicator.classList.add('off');
+            statusText.textContent = '未点燃';
+            arrowIndicator.style.opacity = '0';
+            particles.forEach(p => p.destroy());
+            particles = [];
+            resetObservations();
+        }
+
+        function updateObservations() {
+            const cfg = BLADE_CONFIGS[currentBladeCount];
+            document.getElementById('observationList').innerHTML = `
+                <div class="obs-item"><span class="obs-check">✓</span>
+                    <span class="obs-text">当前模式：<b style="color:#fde047">${currentBladeCount} 个扇叶</b></span></div>
+                <div class="obs-item"><span class="obs-check">✓</span>
+                    <span class="obs-text">转速上限 <b style="color:#fdba74">${cfg.maxSpeed} 转/分</b>，推力上限 <b style="color:#fca5a5">${cfg.maxForce} N</b></span></div>
+                <div class="obs-item"><span class="obs-check">✓</span>
+                    <span class="obs-text">热空气推动扇叶——扇叶越多，接触气流越多</span></div>
+                <div class="obs-item"><span class="obs-check">✓</span>
+                    <span class="obs-text">试试切换扇叶数量，观察转速与推力的变化！</span></div>`;
+        }
+
+        function resetObservations() {
+            const cfg = BLADE_CONFIGS[currentBladeCount];
+            document.getElementById('observationList').innerHTML = `
+                <div class="obs-item"><span class="obs-check">✓</span>
+                    <span class="obs-text">当前选择：<b style="color:#fde047">${currentBladeCount} 个扇叶</b>（上限 ${cfg.maxSpeed} 转/分，${cfg.maxForce} N）</span></div>
+                <div class="obs-item dim"><span class="obs-dot">●</span>
+                    <span class="obs-text">点击"点燃蜡烛"开始实验</span></div>
+                <div class="obs-item dim"><span class="obs-dot">●</span>
+                    <span class="obs-text">可随时切换扇叶个数，观察转速与推力的不同</span></div>`;
+        }
+
+        // ── 事件绑定（同时绑定 click + touchend，兼容华为触摸屏）──
+        function bindBtn(id, fn) {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.addEventListener('click', fn);
+            el.addEventListener('touchend', function(e) { e.preventDefault(); fn(); });
+        }
+
+        bindBtn('btnOn',  lightCandle);
+        bindBtn('btnOff', extinguishCandle);
+        bindBtn('mode2',  function() { setMode(2); });
+        bindBtn('mode4',  function() { setMode(4); });
+        bindBtn('mode8',  function() { setMode(8); });
+
+        // 初始化
+        fanAssembly.dataset.rotation = 0;
+        fanAssembly.style.transform  = 'rotateX(10deg) rotateY(0deg)';
+        renderFanBlades(currentBladeCount);
+        updateModeButtons(currentBladeCount);
+        resetObservations();
+        setTimeout(function() { resizeCanvas(); renderHexLantern(); animate(); }, 50);
+
+        document.addEventListener('keydown', e => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                isLit ? extinguishCandle() : lightCandle();
+            }
+        });
+    </script>
+</body>
+</html>
